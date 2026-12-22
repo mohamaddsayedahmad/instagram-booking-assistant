@@ -1,0 +1,6 @@
+# Secrets and server data: never commit these
+.env
+*.bak
+backups/
+*.tar.gz
+.DS_Store

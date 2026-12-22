@@ -1,0 +1,4 @@
+# Caddy gets and renews the free HTTPS certificate automatically.
+{$DOMAIN} {
+	reverse_proxy n8n:5678
+}

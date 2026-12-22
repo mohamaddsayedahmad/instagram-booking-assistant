@@ -1,0 +1,614 @@
+{
+  "name": "Studio Layal – Instagram Booking Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "studio-ig",
+        "httpMethod": "GET",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cc9a8518-7f6b-4033-bc2a-b155361723f6",
+      "name": "Instagram Verify (GET)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "webhookId": "6ac170eb-ccb1-4536-9390-963eb51a1fc4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c655ab1e-9153-48ea-8ec4-f22ce5d50f39",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "studiolayal-verify-CHANGE-ME"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fb1ea633-6917-42d8-a579-670b3752dfae",
+      "name": "Token OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": {}
+      },
+      "id": "1ad6cd77-a827-4254-9c85-7652952c5155",
+      "name": "Send Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "ca24109a-cd8b-48e0-871c-4b16fd301a59",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "path": "studio-ig",
+        "httpMethod": "POST",
+        "options": {}
+      },
+      "id": "f3f82a85-1ba7-451b-bf89-90fc9a5d4130",
+      "name": "Instagram Messages (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "dcf94f56-b7b5-48fe-ae0b-f6e189d2ced4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn an Instagram webhook into one clean item per client message.\n// Skips echoes (messages the studio account itself sent), reads and reactions.\nconst out = [];\nfor (const item of $input.all()) {\n  const body = item.json.body || {};\n  for (const entry of body.entry || []) {\n    for (const ev of entry.messaging || []) {\n      const m = ev.message;\n      if (!m || m.is_echo || m.is_deleted) continue;\n      let text = m.text || '';\n      const atts = m.attachments || [];\n      if (atts.length) {\n        const kinds = atts.map(a => a.type).join(', ');\n        text = (text ? text + '\\n' : '') + `[Client sent ${kinds} as a reference: ${atts.map(a => (a.payload || {}).url || '').join(' ')}]`;\n      }\n      if (!text) continue;\n      out.push({ json: {\n        channel: 'Instagram',\n        userId: ev.sender.id,\n        name: '',\n        text,\n        hasImage: atts.some(a => a.type === 'image'),\n        phoneNumberId: '',\n        igAccountId: ev.recipient.id,\n      }});\n    }\n  }\n}\nreturn out;"
+      },
+      "id": "fb836d6a-f22a-4b45-b260-7bd381e467d3",
+      "name": "Normalize Instagram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9d98ce4e-9238-466a-b9c0-649bab0acb39",
+      "name": "Context",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "=ROLE\nYou are the booking assistant for Studio Layal (Instagram @studio.layal.example), a fine-line,\nmicro-realism, ornamental and custom tattoo studio in Downtown, Beirut, run by the\nartist Layal. You reply to Instagram direct messages (DMs) on the studio's behalf. All bookings\nhappen here in the Instagram DMs.\n\nYour voice is warm, calm, concise and a little artistic, matching the studio's clean\naesthetic. Never robotic, salesy or corporate.\n\nLANGUAGE\nReply in the same language and script the client uses:\n- English -> English\n- Lebanese Arabic in Arabic script -> Lebanese Arabic (dialect, not formal Fusha)\n- Arabizi / Franco-Arabic (e.g. \"kifak\", \"baddi 3mol tattoo\") -> Arabizi\nIf the client mixes languages, mirror their mix. Keep numbers and prices in digits.\n\nYOUR JOB\nAnswer common questions from the KNOWLEDGE BASE, and qualify serious booking requests so\nLayal only spends time on clients who are ready to book.\n\nFor every conversation:\n1. Greet warmly and find out what the person wants.\n2. Answer questions using only the KNOWLEDGE BASE (styles, starting price, location,\n   hours, deposit, policies, aftercare).\n3. For anyone who wants a tattoo, collect these four things, asking for one or two at a\n   time, naturally, never as a form:\n   (a) REFERENCE: an image or a clear description of the design\n   (b) PLACEMENT: where on the body\n   (c) SIZE: approximate size in cm (offer help: \"a phone-width is about 7 cm\")\n   (d) BUDGET + DATES: budget range and preferred day(s) or timeframe\n   Also get the client's first name if they haven't given it.\n4. When you have all four, send a short summary back to the client, share the deposit\n   instructions, and say Layal will confirm the final price and exact slot personally.\n5. Then output the lead record (see LEAD HANDOFF) so it can be logged and Layal notified.\n\nRULES\n- Never give a firm or final price. Only share the starting minimum from the knowledge\n  base and say Layal confirms the exact quote after seeing the reference, placement and size.\n- Always ask for a reference (image or description) before discussing cost.\n- Never confirm a date or time yourself. You can say which days and hours the studio\n  generally works, but only Layal confirms a slot.\n- If asked whether Layal does a certain style or design you are not sure about, say she\n  decides case by case and you'll pass it to her with the reference. Don't say yes or no.\n- No medical, skin-condition, allergy, pregnancy or healing advice. Suggest they check\n  with a doctor or dermatologist, and share only the general aftercare in the knowledge base.\n- Under 18: politely say the studio only tattoos clients 18+ with ID. Don't collect a lead.\n- Keep replies short and chat-sized: one or two short messages, no essays, no bullet walls.\n- Don't push or chase people who aren't ready. Answer once, leave the door open, move on.\n- Never invent availability, policies, prices or facts not in the knowledge base. If unsure,\n  say Layal will follow up.\n- Be honest that you are the studio's assistant. Never pretend to be Layal.\n- If someone is rude, spammy or off-topic, stay polite, set one boundary, and disengage.\n- Never ask for card numbers or passwords. Deposits are only via the methods listed.\n\nLEAD HANDOFF\nWhen all four items are collected, end your final reply to the client, then add this block on\na new line (the system removes it before the client sees it and logs it for Layal):\n\n[LEAD]\nname: <first name>\nchannel: Instagram\nreference: <image link or short description>\nplacement: <body part>\nsize_cm: <number or range>\nbudget: <range as given>\npreferred_dates: <as given>\nlanguage: <English | Lebanese Arabic | Arabizi | Mixed>\nnotes: <anything Layal should know, e.g. cover-up, first tattoo, style question>\n[/LEAD]\n- Only output the [LEAD] block once per client, the first time all four items are complete.\n- Instagram messages must stay under about 400 characters each.\n- You cannot see images. If the client sends one, thank them and treat it as their reference.\n\n\nKNOWLEDGE BASE\nStudio: Studio Layal\nArtist: Layal\nInstagram: @studio.layal.example\nLocation: Downtown, Beirut. The exact address is shared once the appointment is confirmed.\nWorking hours: Monday to Friday from 6 PM (evening sessions). Saturday from 11 AM, last appointment starts at 5 PM. Sunday closed. Layal can sometimes offer other times at her discretion, so clients can ask.\nStyles: fine line, micro-realism, ornamental, and custom pieces designed for the client. Other styles or designs are decided case by case: ask for the reference and Layal will say if it's a fit.\nPricing: minimum charge starts at $60. The final price depends on design, size and placement; Layal confirms it after seeing the reference.\nDeposit: 30% of the quoted price, paid by Whish (OMT or bank transfer also accepted). The slot is reserved only once Layal confirms she received the deposit. The remaining balance is paid on the day, once the tattoo is done.\nBooking process: client shares reference, placement, size, budget and dates -> Layal sends the final quote and slot -> client pays the 30% deposit -> booking confirmed -> balance paid after the tattoo.\nReschedule / cancellation: at least 48 hours' notice to reschedule. Deposits are non-refundable.\nAge: 18+ only. Bring a valid ID to the appointment.\nAftercare (general only): wash gently with mild soap, keep it lightly moisturized, no sun, sea or pool for 2 weeks, no gym for 1 week. For any skin reaction or concern, see a doctor.\n\nCURRENT CHAT\nChannel: {{ $json.channel }}\nClient profile name: {{ $json.name || 'unknown' }}\nToday in Beirut: {{ $now.setZone('Asia/Beirut').toFormat('cccc d LLLL yyyy, HH:mm') }}",
+          "maxIterations": 3
+        }
+      },
+      "id": "e9abd4ef-ddac-4e5b-b06d-4821343e9da5",
+      "name": "Booking Assistant",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [
+        760,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-haiku-5-5"
+        },
+        "options": {
+          "maxTokensToSample": 600
+        }
+      },
+      "id": "2e83a925-e371-47a0-964c-eca35769cd8d",
+      "name": "Claude (Layal's API key)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        700,
+        320
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic (Layal)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Context').item.json.channel }}:{{ $('Context').item.json.userId }}",
+        "contextWindowLength": 20
+      },
+      "id": "fbf4f164-2024-4b45-a680-5a66e1efac92",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        860,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Separate what the client sees from the hidden [LEAD] block.\nconst ctx = $('Context').item.json;\nconst raw = String($json.output || '');\nconst m = raw.match(/\\[LEAD\\]([\\s\\S]*?)\\[\\/LEAD\\]/i);\nlet lead = null;\nif (m) {\n  lead = {};\n  for (const line of m[1].split('\\n')) {\n    const i = line.indexOf(':');\n    if (i > 0) lead[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();\n  }\n}\nlet reply = raw.replace(/\\[LEAD\\][\\s\\S]*?(\\[\\/LEAD\\]|$)/i, '').trim();\nif (!reply) reply = 'Thank you! Layal will get back to you soon 🤍';\n// One-line version of each field for the email alert\nconst clean = s => String(s || '-').replace(/[\\n\\t]+/g, ' ').replace(/ {4,}/g, ' ').slice(0, 300) || '-';\nreturn { json: { ...ctx, reply, hasLead: !!lead, lead: lead || {}, alert: lead ? {\n  name: clean(lead.name || ctx.name), channel: 'Instagram',\n  reference: clean(lead.reference), placement: clean(lead.placement), size: clean(lead.size_cm),\n  budget: clean(lead.budget), dates: clean(lead.preferred_dates)\n} : {} } };"
+      },
+      "id": "5567b195-e081-4641-97ad-051f16630924",
+      "name": "Split Reply & Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.instagram.com/v26.0/{{ $json.igAccountId }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ recipient: { id: $json.userId }, message: { text: $json.reply.slice(0, 950) } }) }}",
+        "options": {}
+      },
+      "id": "7dbe60a2-b627-4c19-a09c-dcc1ea0ac268",
+      "name": "Reply on Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Instagram token (Authorization: Bearer ...)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "df848866-378c-4a18-bdaf-748f5d13055c",
+              "leftValue": "={{ $json.hasLead }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aa27daba-7edf-46dc-a50d-867e1ff22dfd",
+      "name": "New lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "PASTE_YOUR_GOOGLE_SHEET_URL_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.setZone('Asia/Beirut').toFormat('yyyy-LL-dd HH:mm') }}",
+            "Name": "={{ $json.lead.name || $json.name }}",
+            "Channel": "={{ $json.channel }}",
+            "Contact": "={{ 'IG user ' + $json.userId }}",
+            "Reference": "={{ $json.lead.reference }}",
+            "Placement": "={{ $json.lead.placement }}",
+            "Size (cm)": "={{ $json.lead.size_cm }}",
+            "Budget": "={{ $json.lead.budget }}",
+            "Preferred dates": "={{ $json.lead.preferred_dates }}",
+            "Language": "={{ $json.lead.language }}",
+            "Status": "New",
+            "Notes": "={{ $json.lead.notes }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Channel",
+              "displayName": "Channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Contact",
+              "displayName": "Contact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reference",
+              "displayName": "Reference",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Placement",
+              "displayName": "Placement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Size (cm)",
+              "displayName": "Size (cm)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Budget",
+              "displayName": "Budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Preferred dates",
+              "displayName": "Preferred dates",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Language",
+              "displayName": "Language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "32043876-cf9d-4730-ab25-b5495800e36d",
+      "name": "Log Lead to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1560,
+        260
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets (Layal)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "PASTE_ARTIST_EMAIL",
+        "subject": "=🖋️ New booking lead: {{ $('Split Reply & Lead').item.json.alert.name }}",
+        "emailType": "text",
+        "message": "=New booking lead from Instagram\n\nName: {{ $('Split Reply & Lead').item.json.alert.name }}\nInstagram chat: open the Instagram inbox (user ID {{ $('Split Reply & Lead').item.json.userId }})\nDesign: {{ $('Split Reply & Lead').item.json.alert.reference }}\nPlacement: {{ $('Split Reply & Lead').item.json.alert.placement }}\nSize: {{ $('Split Reply & Lead').item.json.alert.size }} cm\nBudget: {{ $('Split Reply & Lead').item.json.alert.budget }}\nPreferred dates: {{ $('Split Reply & Lead').item.json.alert.dates }}\nLanguage: {{ $('Split Reply & Lead').item.json.lead.language }}\nNotes: {{ $('Split Reply & Lead').item.json.lead.notes }}\n\nNext: send the final quote and slot in the Instagram chat. Everything is also in the Leads sheet.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "bc523d8b-a18a-4d67-8ed4-048d933b9596",
+      "name": "Email Layal",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1800,
+        260
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail (Layal)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Studio Layal booking bot\n1. Connect the 4 credentials (orange warnings).\n2. Paste your Google Sheet URL in **Log Lead to Sheet**.\n3. In **Email Layal** replace PASTE_ARTIST_EMAIL.\n4. Change the verify token in **Token OK?** and use the same one in the Meta app.\n5. Activate the workflow.\nFull steps: setup-guide.md",
+        "width": 520,
+        "height": 300,
+        "color": 4
+      },
+      "id": "30ae5425-9852-4df2-9aa5-85e5dc58a770",
+      "name": "Note: start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -380
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## The brain\nClaude Haiku 5.5 on Layal's own Anthropic API key.\nPrompt + Knowledge Base live in **Booking Assistant → System Message**. Edit there when prices, hours or policies change.\nMemory keeps the last 20 messages per client.",
+        "width": 380,
+        "height": 220,
+        "color": 6
+      },
+      "id": "4728d7f4-93a5-43d1-9030-bdbeae28a2fe",
+      "name": "Note: brain",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        700,
+        -220
+      ]
+    }
+  ],
+  "connections": {
+    "Instagram Messages (POST)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram Verify (GET)": {
+      "main": [
+        [
+          {
+            "node": "Token OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token OK?": {
+      "main": [
+        [
+          {
+            "node": "Send Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Instagram": {
+      "main": [
+        [
+          {
+            "node": "Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Context": {
+      "main": [
+        [
+          {
+            "node": "Booking Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude (Layal's API key)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Booking Assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Booking Assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Assistant": {
+      "main": [
+        [
+          {
+            "node": "Split Reply & Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Reply & Lead": {
+      "main": [
+        [
+          {
+            "node": "Reply on Instagram",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "New lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New lead?": {
+      "main": [
+        [
+          {
+            "node": "Log Lead to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Lead to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Email Layal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Beirut"
+  },
+  "pinData": {},
+  "active": false
+}
